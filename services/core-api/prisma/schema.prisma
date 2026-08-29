@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Event {
+  id    String @id
+  name  String
+  seats Seat[]
+}
+
+model Seat {
+  id       String    @id @default(cuid())
+  eventId  String
+  label    String
+  event    Event     @relation(fields: [eventId], references: [id])
+  bookings Booking[]
+
+  @@index([eventId])
+}
+
+model Booking {
+  id        String   @id @default(cuid())
+  seatId    String
+  userId    String
+  createdAt DateTime @default(now())
+  seat      Seat     @relation(fields: [seatId], references: [id])
+
+  // NOTE: seatId is intentionally NOT unique. No DB-level guard against
+  // double-booking a seat — the oversell must be observable under load.
+  @@index([seatId])
+}
