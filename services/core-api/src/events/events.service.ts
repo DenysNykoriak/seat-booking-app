@@ -1,44 +1,42 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { PrismaService } from "../prisma/prisma.service";
 
 @Injectable()
 export class EventsService {
-  constructor(private readonly prisma: PrismaService) {}
+	constructor(private readonly prisma: PrismaService) {}
 
-  async listSeats(eventId: string) {
-    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
-    if (!event) {
-      throw new NotFoundException(`Event ${eventId} not found`);
-    }
+	async get(eventId: string) {
+		const event = await this.prisma.event.findUnique({
+			where: { id: eventId },
+		});
+		if (!event) {
+			throw new NotFoundException(`Event ${eventId} not found`);
+		}
+		return event;
+	}
 
-    const seats = await this.prisma.seat.findMany({
-      where: { eventId },
-      include: { _count: { select: { bookings: true } } },
-      orderBy: { label: 'asc' },
-    });
+	async stats(eventId: string) {
+		const event = await this.prisma.event.findUnique({
+			where: { id: eventId },
+		});
+		if (!event) {
+			throw new NotFoundException(`Event ${eventId} not found`);
+		}
 
-    return seats.map((seat) => ({
-      id: seat.id,
-      label: seat.label,
-      booked: seat._count.bookings >= 1,
-    }));
-  }
+		const agg = await this.prisma.booking.aggregate({
+			where: { eventId },
+			_sum: { seats: true },
+			_count: true,
+		});
+		const seatsBooked = agg._sum.seats ?? 0;
 
-  async stats(eventId: string) {
-    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
-    if (!event) {
-      throw new NotFoundException(`Event ${eventId} not found`);
-    }
-
-    const seats = await this.prisma.seat.findMany({
-      where: { eventId },
-      include: { _count: { select: { bookings: true } } },
-    });
-
-    const capacity = seats.length;
-    const totalBookings = seats.reduce((sum, s) => sum + s._count.bookings, 0);
-    const oversoldSeats = seats.filter((s) => s._count.bookings > 1).length;
-
-    return { eventId, capacity, totalBookings, oversoldSeats };
-  }
+		return {
+			eventId,
+			capacity: event.capacity,
+			availableSeats: event.availableSeats,
+			bookings: agg._count,
+			seatsBooked,
+			oversold: Math.max(0, seatsBooked - event.capacity),
+		};
+	}
 }

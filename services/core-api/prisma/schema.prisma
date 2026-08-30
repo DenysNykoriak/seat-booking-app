@@ -8,29 +8,25 @@ datasource db {
 }
 
 model Event {
-  id    String @id
-  name  String
-  seats Seat[]
-}
-
-model Seat {
-  id       String    @id @default(cuid())
-  eventId  String
-  label    String
-  event    Event     @relation(fields: [eventId], references: [id])
-  bookings Booking[]
-
-  @@index([eventId])
+  id             String    @id
+  name           String
+  capacity       Int
+  availableSeats Int
+  bookings       Booking[]
 }
 
 model Booking {
-  id        String   @id @default(cuid())
-  seatId    String
-  userId    String
-  createdAt DateTime @default(now())
-  seat      Seat     @relation(fields: [seatId], references: [id])
+  id             String   @id @default(cuid())
+  eventId        String
+  userId         String
+  seats          Int      @default(1)
+  idempotencyKey String
+  fingerprint    String
+  createdAt      DateTime @default(now())
+  event          Event    @relation(fields: [eventId], references: [id])
 
-  // NOTE: seatId is intentionally NOT unique. No DB-level guard against
-  // double-booking a seat — the oversell must be observable under load.
-  @@index([seatId])
+  // One booking per (user, idempotency key). The concurrent-duplicate case
+  // races two INSERTs to this constraint; the loser gets P2002 -> 409.
+  @@unique([userId, idempotencyKey])
+  @@index([eventId])
 }

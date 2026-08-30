@@ -1,2 +1,6 @@
 *.code-workspace
 kubeconfig.yaml
+ROADMAP.md
+LEARNING.md
+node_modules/
+dist/
