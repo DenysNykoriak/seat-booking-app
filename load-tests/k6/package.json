@@ -1,0 +1,22 @@
+{
+	"name": "core-api-load-tests",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "k6 load tests (TypeScript) for the seat-booking backend. Each scenario bundles to its own runnable JS in dist/.",
+	"scripts": {
+		"build": "node build.js",
+		"build:watch": "node build.js --watch",
+		"typecheck": "tsc --noEmit",
+		"clean": "rm -rf dist",
+		"test": "npm run test:integrity",
+		"test:integrity": "npm run build && k6 run dist/scenarios/booking-integrity.js",
+		"test:throughput": "npm run build && k6 run dist/scenarios/throughput.js"
+	},
+	"devDependencies": {
+		"@types/k6": "^0.54.0",
+		"dotenv": "^16.4.7",
+		"esbuild": "^0.24.0",
+		"typescript": "^5.7.2"
+	}
+}
