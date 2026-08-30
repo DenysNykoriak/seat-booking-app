@@ -20,7 +20,7 @@ NestJS 10, TypeScript, Prisma, PostgreSQL. Node 20+, npm.
 | ------ | ---- | ----------- |
 | GET  | `/events/:eventId` | the event row |
 | GET  | `/events/:eventId/stats` | `{ eventId, capacity, availableSeats, bookings, seatsBooked, oversold }` |
-| POST | `/events/:eventId/book` | header `Idempotency-Key` (required), body `{ userId, seats? }` (default 1) → creates a booking |
+| POST | `/events/:eventId/book` | header `Idempotency-Key` (required), body `{ userId, seats? }` (default 1). `201` = booking created; `200` + `Idempotency-Replayed: true` = replay of an existing booking |
 | POST | `/admin/reset` | deletes all bookings, restores `availableSeats = capacity` → `{ deletedBookings }` (dev only) |
 
 ## Run
@@ -49,18 +49,34 @@ npm run db:seed
 npm run start:dev
 ```
 
+## API reference
+
+Interactive [Scalar](https://scalar.com) reference, built from the
+controller/DTO decorators, at **`GET /reference`** (`http://localhost:3000/reference`).
+Served automatically unless `NODE_ENV=production`.
+
+Export the raw OpenAPI spec:
+
+```bash
+npm run openapi:export            # -> ./openapi.json
+npm run openapi:export -- /tmp/spec.json
+```
+
 ## The booking path
 
 `BookingService.book()` runs in one transaction:
 
 1. look up `Booking` by `(userId, idempotencyKey)`
-   - found, same fingerprint → return it unchanged (replay)
+   - found, same fingerprint → return it as `200` + `Idempotency-Replayed: true` (replay)
    - found, different fingerprint → `422`
 2. `SELECT ... FOR UPDATE` on the Event row (404 if missing)
 3. `availableSeats < seats` → `409`
 4. `await sleep(BOOK_DELAY_MS)` — proves the lock serializes bookers
 5. decrement `availableSeats` by `seats`
-6. insert `Booking`
+6. insert `Booking` → `201`
+
+The transaction uses `maxWait`/`timeout` of 20s (`BOOK_TX_*_MS` env) because a
+queued booker can wait a long time on the row lock before Prisma's 5s default.
 
 The row lock forces concurrent bookers for the same event to run one at a time.
 A concurrent duplicate (same key, first request still in flight) both passes

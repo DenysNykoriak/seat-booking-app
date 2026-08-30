@@ -5,10 +5,23 @@ import {
 	NotFoundException,
 	UnprocessableEntityException,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Booking, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 
+export interface BookResult {
+	booking: Booking;
+	// true => this request matched an existing booking and created nothing
+	replayed: boolean;
+}
+
 const BOOK_DELAY_MS = Number(process.env.BOOK_DELAY_MS ?? 50);
+
+// Bookers serialize on the Event row lock, so a queued transaction can wait far
+// longer than Prisma's 5s default before it even starts its own work.
+const TX_OPTIONS = {
+	maxWait: Number(process.env.BOOK_TX_MAX_WAIT_MS ?? 20_000),
+	timeout: Number(process.env.BOOK_TX_TIMEOUT_MS ?? 20_000),
+};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -27,11 +40,11 @@ export class BookingService {
 		userId: string,
 		seats: number,
 		idempotencyKey: string,
-	) {
+	): Promise<BookResult> {
 		const fp = fingerprint(userId, eventId, seats);
 
 		try {
-			return await this.prisma.$transaction(async (tx) => {
+			return await this.prisma.$transaction(async (tx): Promise<BookResult> => {
 				// 1. idempotency: has this (user, key) already been booked?
 				const existing = await tx.booking.findUnique({
 					where: { userId_idempotencyKey: { userId, idempotencyKey } },
@@ -42,7 +55,7 @@ export class BookingService {
 							"Idempotency-Key already used with a different request body",
 						);
 					}
-					return existing;
+					return { booking: existing, replayed: true };
 				}
 
 				// 2. lock the event row for the rest of the transaction
@@ -73,10 +86,11 @@ export class BookingService {
 				});
 
 				// 6. create the booking
-				return tx.booking.create({
+				const booking = await tx.booking.create({
 					data: { eventId, userId, seats, idempotencyKey, fingerprint: fp },
 				});
-			});
+				return { booking, replayed: false };
+			}, TX_OPTIONS);
 		} catch (err) {
 			// concurrent duplicate lost the race to the UNIQUE constraint
 			if (
